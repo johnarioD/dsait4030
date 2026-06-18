@@ -51,7 +51,8 @@ def load_vae(checkpoint_path, mode):
 def evaluate_one(vae_model, val_loader, mode):
     psnr_metric = PeakSignalNoiseRatio(data_range=2.0).to(DEVICE)
     ssim_metric = StructuralSimilarityIndexMeasure(data_range=2.0).to(DEVICE)
-    fid_metric  = FrechetInceptionDistance(normalize=True).to(DEVICE)
+    rfid_metric = FrechetInceptionDistance(normalize=True).to(DEVICE)
+    gfid_metric =  FrechetInceptionDistance(normalize=True).to(DEVICE)
     ce_metric = [] #torch.zeros(1).to(DEVICE)
 
     batch_count = 0
@@ -71,13 +72,22 @@ def evaluate_one(vae_model, val_loader, mode):
             real_normalized = (real + 1) / 2.0
             recon_normalized = (recon + 1) / 2.0
             
-            fid_metric.update(real_normalized, real=True)
-            fid_metric.update(recon_normalized, real=False)
+            rfid_metric.update(real_normalized, real=True)
+            rfid_metric.update(recon_normalized, real=False)
+            gfid_metric.update(real_normalized, real=True)
+
+    with torch.no_grad():
+        for _ in range(batch_count):
+            z = torch.randn(BATCH_SIZE, 4, 32, 32, device=DEVICE)
+            fake_batch = vae_model.decode(z).clamp(-1,1)
+            fake_normalized = (fake_batch + 1) / 2.0
+            gfid_metric.update(fake_normalized, real=False)
     ce_mean = np.mean(ce_metric)
     ce_var = np.std(ce_metric)
 
     return {
-        "rFID": fid_metric.compute().item(),
+        "rFID": rfid_metric.compute().item(),
+        "gFID": gfid_metric.compute().item(),
         "PSNR": psnr_metric.compute().item(),
         "SSIM": ssim_metric.compute().item(),
         "CE_m": ce_mean,
@@ -102,8 +112,8 @@ for mode, ckpt_path in CHECKPOINTS.items():
 
 # Print Final Results Table
 print(f"\n{'='*50}")
-print(f"{'Mode':<8} {'rFID':>8} {'PSNR':>8} {'SSIM':>8} {'CE':>8}")
+print(f"{'Mode':<8} {'gFID':>8} {'rFID':>8} {'PSNR':>8} {'SSIM':>8} {'CE':>8}")
 print(f"{'-'*50}")
 for mode, metrics in all_results.items():
-    print(f"{mode.upper():<8} {metrics['rFID']:>8.2f} {metrics['PSNR']:>8.2f} {metrics['SSIM']:>8.3f} {metrics['CE_m']:>8.3f}({metrics['CE_v']:>8.3f})")
+    print(f"{mode.upper():<8} {metrics['gFID']:>8.2f} {metrics['rFID']:>8.2f} {metrics['PSNR']:>8.2f} {metrics['SSIM']:>8.3f} {metrics['CE_m']:>8.3f}({metrics['CE_v']:>8.3f})")
 print(f"{'='*50}")
